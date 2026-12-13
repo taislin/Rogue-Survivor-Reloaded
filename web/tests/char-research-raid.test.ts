@@ -34,7 +34,7 @@ import { Faction } from "@data/Faction";
 import { Map as GameMap } from "@data/Map";
 import { Models } from "@data/Models";
 import { Point } from "@engine/Point";
-import { Ruleset, Session } from "@engine/Session";
+import { RaidType, Ruleset, Session } from "@engine/Session";
 import { Weather } from "@data/Weather";
 import {
   SCIENTISTS_TEAM_CHANCE_PER_TURN,
@@ -47,6 +47,8 @@ import { GameMusics } from "@gameplay/GameSounds";
 import { GameTiles } from "@gameplay/GameTiles";
 import { ActorID, GameActors } from "@gameplay/GameActors";
 import { GameItems } from "@gameplay/GameItems";
+import { CivilianAI } from "@gameplay/ai/CivilianAI";
+import type { Location } from "@data/Location";
 import { NullRogueUI } from "@ui/NullRogueUI";
 import { PlayerController } from "@data/PlayerController";
 import { RogueGame } from "@engine/RogueGame";
@@ -198,6 +200,40 @@ describe("Feature.CHARResearchRaid: the dispatch and the squad shape", () => {
       "SpawnActorOnMapBorder",
     );
     expect(methodSource("SpawnNewCHARScientist(map: Map")).toContain("SpawnActorNear");
+  });
+});
+
+describe("Feature.CHARResearchRaid: the raid notification (issue #13)", () => {
+  it("tells orderable AIs about the raid instead of throwing", () => {
+    // The crash in issue #13 was `OrderableAI.onRaid`'s `default` arm:
+    // `FireEvent_CHARScientists` notifies with `RaidType.CHAR_SCIENTISTS`, which
+    // the switch did not name, so the throw escaped through
+    // `AdvancePlayDistrict` and killed the whole turn loop mid-simulation.
+    class ProbeAI extends CivilianAI {
+      heard: RaidType | null = null;
+      heardDescription = "";
+      override onRaid(raid: RaidType, location: Location, turn: number): void {
+        super.onRaid(raid, location, turn);
+        this.heard = raid;
+        this.heardDescription = String(this.m_LastRaidHeard?.percepted ?? "");
+      }
+    }
+
+    const bystander = new Actor(
+      Models.actors.get(ActorID.MALE_CIVILIAN)!,
+      survivors,
+      "bystander",
+    );
+    const probe = new ProbeAI();
+    bystander.controller = probe;
+    map.placeActor(bystander, new Point(5, 5));
+
+    expect(() =>
+      game.NotifyOrderablesAI(map, RaidType.CHAR_SCIENTISTS, new Point(10, 10)),
+    ).not.toThrow();
+    expect(probe.heard).toBe(RaidType.CHAR_SCIENTISTS);
+    // C# `OrderableAI.cs:539` — "a vehicle coming", not a chopper.
+    expect(probe.heardDescription).toBe("a vehicle coming");
   });
 });
 
