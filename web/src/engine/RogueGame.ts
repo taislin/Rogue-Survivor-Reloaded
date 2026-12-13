@@ -271,6 +271,10 @@ import {
 	Parameters as TownParameters,
 } from "@gameplay/generators/BaseTownGenerator";
 import { StdTownGenerator } from "@gameplay/generators/StdTownGenerator";
+import {
+	SHOPPING_MALL_PARKING_NAME,
+	SHOPPING_MALL_UPPER_LEVEL_NAME,
+} from "@gameplay/generators/buildings/makeShoppingMall";
 import { SkillID, Skills } from "@gameplay/Skills";
 import { GameTips, ZoneAttributes } from "@gameplay/ZoneAttributes";
 import { OptionsScreen } from "@ui/OptionsScreen";
@@ -9288,7 +9292,7 @@ inv.removeAllQuantity(it);
 								break;
 
 							case PlayerCommand.SWAP_INVENTORY: //@@MP (Release 8-2)
-								if (await this.TryPlayerUnwell()) {
+								if (await this.TryPlayerUnwell(false)) {
 									loop = false;
 									break;
 								}
@@ -9603,14 +9607,19 @@ inv.removeAllQuantity(it);
 	 * into one call matches the C# and means the next arm is one line rather than
 	 * seven.
 	 */
-	async TryPlayerUnwell(): Promise<boolean> {
+	async TryPlayerUnwell(
+		autoCloseBackpackOnUnwell: boolean = true,
+	): Promise<boolean> {
 		// C# `BlockAction(checkBackpack: true)` -- `RogueGame.cs:33122-33141`, one
 		// arm of the chain every command site funnels through.
 		//
 		// The auto-close itself is ungated and lives in `@gameplay/Backpacks`, which
 		// answers "no backpack" rather than "not in this ruleset"; the *command* is
 		// gated below, because under CLASSIC there is no `Y` binding to press.
-		autoCloseBackpack(this.m_Player);
+		//
+		// The swap command keeps the backpack open so items can be moved in and out,
+		// so it opts out of the auto-close (issue #11).
+		if (autoCloseBackpackOnUnwell) autoCloseBackpack(this.m_Player);
 		// C# `:24114`: incapactitated is the head of the chain, and it is the only
 		// arm that is *not* rolled for -- if you are stunned you are stunned, and
 		// the 20% chance the other arms use would let a flashbanged survivor
@@ -10395,6 +10404,31 @@ inv.removeAllQuantity(it);
 						this.m_UI.UI_DrawStringBoldLarge(
 							Color.White,
 							`at ${World.CoordToString(x, y)} : Hospital.`,
+							gx,
+							gy,
+						);
+						gy += MENU_BOLD_LINE_SPACING;
+						if (gy >= CANVAS_HEIGHT - 2 * MENU_BOLD_LINE_SPACING) {
+							gy = buildingsY;
+							gx += 25 * MENU_BOLD_LINE_SPACING;
+						}
+					}
+
+					// Shopping mall. Still Alive, Release 7-3. C# `:16977-16987`.
+					//
+					// The C# tests `map == UniqueMaps.ShoppingMall_GroundFloor.TheMap
+					// .District.EntryMap`, which is "the district's entry map is the
+					// mall's ground floor" — the ground floor *is* the entry map. This
+					// port has no such slot, so the upper level's name identifies the
+					// district instead. Issue #12: the row was missing entirely.
+					if (
+						d.maps.some(
+							(m) => m.name === SHOPPING_MALL_UPPER_LEVEL_NAME,
+						)
+					) {
+						this.m_UI.UI_DrawStringBoldLarge(
+							Color.White,
+							`at ${World.CoordToString(x, y)} : Shopping mall.`,
 							gx,
 							gy,
 						);
@@ -12578,7 +12612,7 @@ inv.removeAllQuantity(it);
 							hovered = null;
 							await this.DoBreak(
 								player,
-								map.getMapObjectAt(mapPos.x, mapPos.y)!,
+								this.breakTargetAt(player, mapPos)!,
 							);
 							actionDone = true;
 							loop = false;
@@ -12608,12 +12642,42 @@ inv.removeAllQuantity(it);
 	 */
 	private static readonly BREAK_NOTHING_THERE = "break-nothing-there";
 
+	/**
+	 * The object a break would act on from `pos`, including *through an exit*.
+	 *
+	 * The C#'s neutral direction (`RogueGame.cs:12776-12823`) breaks whatever
+	 * stands on the tile the staircase leads to — that is the only way out when
+	 * something has been pushed onto the far side of the stairs. The keyboard
+	 * path here has always had that arm (`BreakFrom`); the mouse path did not,
+	 * because `BreakLegality` looked only at the player's own map, so clicking
+	 * the staircase silently did nothing (issue #14).
+	 *
+	 * Only the player's *own* tile is treated as a staircase. Any other tile is
+	 * an ordinary same-map target, even if it happens to hold an exit — clicking
+	 * a staircase you are not standing on is not a way through it.
+	 */
+	private breakTargetAt(player: Actor, pos: Point): MapObject | null {
+		const map = player.location.map!;
+		const here = map.getMapObjectAt(pos.x, pos.y);
+		if (here !== null) return here;
+
+		const standingOn = player.location.position;
+		if (pos.x !== standingOn.x || pos.y !== standingOn.y) return null;
+
+		const exit = map.getExitAt(pos);
+		if (exit === null || exit.toMap === null) return null;
+		return exit.toMap.getMapObjectAt(
+			exit.toPosition.x,
+			exit.toPosition.y,
+		);
+	}
+
 	/** Breakable at this tile? `reason` explains a no; see `BREAK_NOTHING_THERE`. */
 	BreakLegality(player: Actor, pos: Point): RuleResult {
 		const map = player.location.map!;
 		if (!map.isInBoundsPoint(pos))
 			return { ok: false, reason: RogueGame.BREAK_NOTHING_THERE };
-		const mapObj = map.getMapObjectAt(pos.x, pos.y);
+		const mapObj = this.breakTargetAt(player, pos);
 		if (mapObj === null)
 			return { ok: false, reason: RogueGame.BREAK_NOTHING_THERE };
 		// See `BarricadeLegality` on why this is bound before it is returned.
@@ -26357,8 +26421,10 @@ DeploySmokeScreen(map: Map, pt: Point): void {
 		// spend spray.
 		suppressor.sprayQuantity -= 1;
 
-		// add odor suppressor on spray target
-		sprayOn.odorSuppressorCounter += suppressor.strength;
+		// add odor suppressor on spray target.
+		// A target can only wear one layer of suppressor: re-applying resets
+		// the layer instead of stacking on top of it.
+		sprayOn.odorSuppressorCounter = suppressor.strength;
 
 		// message.
 		if (this.IsVisibleToPlayer(actor)) {
@@ -37839,6 +37905,67 @@ const keyHints = ACTION_ENTRIES.map((e) => s_KeyBindings.getAll(e.command).join(
 
 					// turn power off.
 					await this.DoHospitalPowerOff();
+				}
+			}
+		}
+
+		// 6. Shopping mall. Still Alive, Release 7-3. C# `:27598-27644`.
+		//
+		// **Keyed on the parking level's name, not on a `UniqueMaps` slot.** The
+		// C# tests `map == m_Session.UniqueMaps.ShoppingMall_Parking.TheMap`, and
+		// this port does not carry those slots (`makeShoppingMall`'s header says
+		// why): `district.addUniqueMap` puts the upper level and the parking level
+		// in `District.maps`, so their names are the only stable handle. The two
+		// names live beside the constructors that set them so the readers cannot
+		// drift.
+		//
+		// The ground floor is deliberately left alone. The C#'s `:27620` and
+		// `:27637` are both commented out with the reason: setting the surface map
+		// to `LIT`/`OUTSIDE` stops the sky being visible outdoors.
+		if (map.name === SHOPPING_MALL_PARKING_NAME) {
+			// check all power generators are on.
+			const allAreOn = this.m_Rules.computeMapPowerRatio(map) >= 1.0;
+
+			const upperLevel =
+				map.district?.maps.find(
+					(m) => m.name === SHOPPING_MALL_UPPER_LEVEL_NAME,
+				) ?? null;
+
+			if (allAreOn) {
+				// message.
+				if (this.m_Player.location.map === map) {
+					this.ClearMessages();
+					this.AddMessage(
+						new Message(
+							"The lights turn on in parts of the mall.",
+							map.localTime.turnCounter,
+							Color.Green,
+						),
+					);
+					this.RedrawPlayScreen();
+				}
+
+				// turn power on.
+				map.lighting = Lighting.LIT;
+				if (upperLevel !== null) upperLevel.lighting = Lighting.LIT;
+			} else {
+				if (map.lighting !== Lighting.DARKNESS) {
+					// message.
+					if (this.m_Player.location.map === map) {
+						this.ClearMessages();
+						this.AddMessage(
+							new Message(
+								"The lights turn off in parts of the mall.",
+								map.localTime.turnCounter,
+								Color.Green,
+							),
+						);
+						this.RedrawPlayScreen();
+					}
+
+					// turn power off.
+					map.lighting = Lighting.DARKNESS;
+					if (upperLevel !== null) upperLevel.lighting = Lighting.DARKNESS;
 				}
 			}
 		}

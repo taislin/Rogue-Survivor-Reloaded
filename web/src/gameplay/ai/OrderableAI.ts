@@ -457,6 +457,12 @@ export abstract class OrderableAI extends BaseAI {
       case RaidType.SURVIVORS:
         raidDesc = 'honking coming';
         break;
+      // Still Alive, Release 8-1. C# `OrderableAI.cs:539`. Missing here until
+      // issue #13: `FireEvent_CHARScientists` notifies the AI with this raid,
+      // and the `default` threw, crashing the turn loop mid-district-simulation.
+      case RaidType.CHAR_SCIENTISTS:
+        raidDesc = 'a vehicle coming';
+        break;
       default:
         throw new Error(`unhandled raidtype ${String(raid)}`);
     }

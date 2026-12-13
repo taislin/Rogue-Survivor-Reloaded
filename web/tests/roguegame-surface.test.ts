@@ -169,8 +169,12 @@ describe("RogueGame's measured surface", () => {
     // the value under the header and draws an unrecorded entry as a dash. It is
     // reached only by the row formatter, so the count moves for the class
     // growing rather than for the outside world reaching further in.
-    expect(m.members).toBe(865);
-    expect(m.methods).toBe(690);
+    // **866, for `breakTargetAt`.** Issue #14: the mouse break path needed to
+    // reach through an exit, so the "which object would a break act on" lookup
+    // became a private helper shared by the legality check and the click. One
+    // private method, no state; it is reached only by those two call sites.
+    expect(m.members).toBe(866);
+    expect(m.methods).toBe(691);
     // The *reachable* surface is 124, up from 121. Both extractions had left it
     // alone -- each kept its methods on the class, which is what keeps them pure
     // moves -- and these three moved it for the opposite reason: a test reaching
@@ -254,7 +258,14 @@ describe("RogueGame's measured surface", () => {
     // and throwing on the rest. It sits in WAVE 1 immediately beside the
     // `DescribeItemLong` that calls it, so both halves of the tooltip seam are
     // now measured, and again it is a reach that enlarges the movable half.
-    expect(m.external).toBe(140);
+    // **147, for the issue-fix tests.** Seven members were reached from outside
+    // for the first time: `OnMapPowerGeneratorSwitch` and
+    // `DoSprayOdorSuppressor` (both HUB 1 action primitives) plus
+    // `HandleCityInfo`, `ClearMessagesHistory`, `TryPlayerUnwell`,
+    // `BreakLegality` and `NotifyOrderablesAI` in the movable half. Each is a
+    // test asserting behaviour the player reported (issues #11-#15), not a new
+    // dependency the game grew.
+    expect(m.external).toBe(147);
   // §6.4: "567 of 584 methods are public — only 17 are `private`. The
   // `private` boundary is effectively absent." That is still true, and the
   // direction is worth pinning: private has come down from 91 to 89, and is 90
@@ -289,8 +300,10 @@ describe("RogueGame's measured surface", () => {
   // for `formatHiScoreSeed`** — the hi-scores seed column's formatter, private
   // for the same reason `promptForSwap` is: one screen's key loop reaches it and
   // nothing else does.
+  // **95 private**, for `breakTargetAt` (issue #14). Public is unmoved: the
+  // helper is the one member the fix added.
   expect(m.public).toBe(771);
-  expect(m.private).toBe(94);
+  expect(m.private).toBe(95);
 	});
 
 	it("§6's stop condition is not met: nothing private is reached from outside", () => {
@@ -346,7 +359,10 @@ describe("RogueGame's measured surface", () => {
     // vanilla ones and to throw on the rest. WAVE 1 beside `DescribeItemLong`,
     // which is the method that calls it -- so a test proving the tooltip does not
     // crash reaches both halves of the seam at once.
-    expect(m.external).toBe(140);
+    // **147 now**: the seven reaches the issue-fix tests add (see the other pin
+    // of this number). They are all ordinary public methods the game already
+    // called; the tests merely reach them.
+    expect(m.external).toBe(147);
     expect(m.external).toBeGreaterThan(83);
 	});
 
@@ -368,7 +384,11 @@ describe("RogueGame's measured surface", () => {
 		// 33, with `AddOverlay` the newest: the overlay-clipping rendering tests
 		// reach it, and it classifies as STATE — the overlay list the screen
 		// draws from, which is exactly the sort of thing a context carries.
-		expect(m.buckets.get("STATE")?.length ?? 0).toBeLessThan(34);
+		// **38 now.** The issue-fix tests reach five more STATE members --
+		// `HandleCityInfo`, `ClearMessagesHistory`, `TryPlayerUnwell` and
+		// `BreakLegality` among them -- which is the same shape as `AddOverlay`
+		// above: state the screen carries, reached by a test.
+		expect(m.buckets.get("STATE")?.length ?? 0).toBeLessThan(39);
 	});
 
 it("splits the reachable surface into 39 hub and 99 movable, and the hubs stay", () => {
@@ -420,8 +440,12 @@ it("splits the reachable surface into 39 hub and 99 movable, and the hubs stay",
     // tests. WAVE 1 again, so the movable half grew and the hubs did not --
     // which is the split working, and is why the other three pins of this
     // number move without this one.
-    expect(m.moving).toBe(101);
-    expect(m.hubs).toBe(39);
+    // **106 / 41 now**, the seven reaches above split by the taxonomy: two
+    // action primitives joined the hubs (`DoSprayOdorSuppressor`,
+    // `OnMapPowerGeneratorSwitch`), five screen/state methods joined the
+    // movable half.
+    expect(m.moving).toBe(106);
+    expect(m.hubs).toBe(41);
     expect(m.moving + m.hubs).toBe(m.external);
     // HUB 1 is 28 of the 39. `DoTag` joined when the minimap tag test replaced a
     // source scan with a real call to it; HUB 2 is 11, `HandlePlayerTradeNegociation`
@@ -445,7 +469,10 @@ it("splits the reachable surface into 39 hub and 99 movable, and the hubs stay",
     // `DoSaveGame` is the newest, for `load-game-controllers.test.ts`: writing a
     // save is the first half of reading one back, so that test reaches the save
     // primitive before the load primitive it is actually about.
-    expect(m.buckets.get("HUB 1  Do*/On* action primitives")?.length ?? m.buckets.get("HUB 1")?.length).toBe(28);
+    // **30 now**: `DoSprayOdorSuppressor` and `OnMapPowerGeneratorSwitch`, both
+    // reached by the issue-fix tests. `On*` is in the bucket's own name, so the
+    // split classifies them as the cheap kind of reach.
+    expect(m.buckets.get("HUB 1  Do*/On* action primitives")?.length ?? m.buckets.get("HUB 1")?.length).toBe(30);
   });
 
   it("names 27 members GameContext has to carry, not 11", () => {
@@ -483,7 +510,10 @@ it("splits the reachable surface into 39 hub and 99 movable, and the hubs stay",
     // appends to is state the screen carries, and it is a method rather than a
     // field — which is why the bucket is a `carry` classification and not a
     // list of data.
-    expect(carry.length).toBe(33);
+    // **38 now**: the same five STATE reaches the movable half gained, which is
+    // the bucket doing its job -- a screen method reached from a test is
+    // something `GameContext` would have to carry.
+    expect(carry.length).toBe(38);
 		for (const name of ["player", "session", "rules", "m_PlayerFOV", "m_CharGen", "m_IsGameRunning", "m_PlayerWasRescued", "TAG_MODE_TEXT", "simulateOneBehindDistrictTurn", "stepActorsOnFire", "CURRENT_SAVE_SLOT", "POPUP_FILLCOLOR", "SPEECH_BUBBLE_FILLCOLOR"]) {
 			expect(carry, `${name} should be classified as carried`).toContain(name);
 		}
@@ -530,7 +560,7 @@ it("splits the reachable surface into 39 hub and 99 movable, and the hubs stay",
 		const m = measure();
     const hubs = new Set(m.buckets.get("HUB 1") ?? []);
     for (const name of m.buckets.get("HUB 2") ?? []) hubs.add(name);
-    expect(hubs.size).toBe(39);
+    expect(hubs.size).toBe(41);
 		for (const [region, list] of m.buckets) {
 			if (region.startsWith("HUB")) continue;
 			for (const name of list) expect(hubs.has(name), `${name} is in two regions`).toBe(false);

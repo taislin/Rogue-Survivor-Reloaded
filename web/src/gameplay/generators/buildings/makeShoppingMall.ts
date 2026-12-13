@@ -201,6 +201,19 @@ const MALL_SHELF_ODD_ROW = 1;
 const MALL_LEVEL_SIZE = 51;
 
 /**
+ * The two mall level map names.
+ *
+ * Exported because `RogueGame.OnMapPowerGeneratorSwitch` (issue #12) and the map
+ * screen's notable-locations list both need to recognise a mall district, and the
+ * C# recognises it through `Session.UniqueMaps.ShoppingMall_*`, which this port does
+ * not carry. `District.maps` holds the two levels (`addUniqueMap` -> `addMap`), so
+ * the name is the only stable handle. Kept here beside the constructors that set it
+ * so the three readers cannot drift.
+ */
+export const SHOPPING_MALL_UPPER_LEVEL_NAME = 'Shopping Mall - Upper Level';
+export const SHOPPING_MALL_PARKING_NAME = 'Shopping Mall - Parking';
+
+/**
  * C# `Direction.cs:86` `COMPASS_NSEW`, Release 7-3, as `:10260` walks it: the four
  * cardinals in the order **N, S, E, W**.
  *
@@ -622,7 +635,7 @@ export function generateShoppingMallUpperLevel(seed: number, ctx: TownBuildingCo
   //////////////////
 
   // 1. Create map.
-  const map = new GameMap(seed, 'Shopping Mall - Upper Level', MALL_LEVEL_SIZE, MALL_LEVEL_SIZE);
+  const map = new GameMap(seed, SHOPPING_MALL_UPPER_LEVEL_NAME, MALL_LEVEL_SIZE, MALL_LEVEL_SIZE);
   map.lighting = Lighting.DARKNESS;
   map.hasWaterTiles = true; //the pool with plam trees. HasWaterTiles is used by the AI if they are on fire and looking for somewhere to extinguish themselves
   ctx.doForEachTile(map, map.rect, (pt) => {
@@ -1025,7 +1038,7 @@ export function generateShoppingMallParking(seed: number, ctx: TownBuildingConte
   //////////////////
 
   // 1. Create map.
-  const map = new GameMap(seed, 'Shopping Mall - Parking', MALL_LEVEL_SIZE, MALL_LEVEL_SIZE);
+  const map = new GameMap(seed, SHOPPING_MALL_PARKING_NAME, MALL_LEVEL_SIZE, MALL_LEVEL_SIZE);
   map.lighting = Lighting.DARKNESS;
   ctx.doForEachTile(map, map.rect, (pt) => {
     const tile = map.getTileAt(pt.x, pt.y);
